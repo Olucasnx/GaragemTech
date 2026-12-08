@@ -59,3 +59,10 @@ Depois, acesse `http://localhost:8000` no navegador.
 - `manifest.webmanifest` — Manifesto Web App para instalação no celular ou desktop.
 - `favicon.png`, `icon-192.png`, `icon-512.png` — Ícones em pixel art da garagem.
 - `og-cover.png` — Arte de divulgação para compartilhamento em redes sociais (Open Graph).
+- `supabase/migrations/` — Alterações aplicadas no banco (Supabase) que precisam acompanhar o cliente, como o teto de valores do painel admin.
+
+---
+
+## Painel admin: valores com abreviação
+
+Nos campos de 💰 Dinheiro, 💎 Diamantes e 💻 Código do painel admin, digite o número seguido da abreviação que o jogo usa: `10K`, `5M`, `2B`, `3T`, `4Qa`, `5Qi`, `6Sx`, `7Sp`, `8Oc`, `9No`, `1Dc` … até `999Vg`. Maiúsculas/minúsculas, vírgula ou ponto nos decimais (`1,5B`) e notação científica (`5e18`) também funcionam. Um preview mostra o valor por extenso enquanto você digita, e a legenda **📏 Abreviações aceitas** lista todas as siglas. O teto (`ADM_MAX` no `index.html`) precisa ser igual ao da função `admin_send_command` no Supabase.

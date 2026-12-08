@@ -264,6 +264,16 @@ input:checked+.sl{background:var(--green)}input:checked+.sl:before{transform:tra
 .adm-act label{grid-column:1/-1;font:.45rem/1.6 'Press Start 2P',monospace;color:var(--muted)}
 .adm-act .nb{padding:10px 12px;font-size:.55rem}
 .adm-act .nb.neg{background:var(--red)}
+.adm-prev{grid-column:1/-1;display:block;margin-top:-2px;color:var(--green);font-size:1.1rem;line-height:1.2;word-break:break-word}
+.adm-prev:empty{display:none}
+.adm-prev.bad{color:var(--red)}
+.adm-abbr{margin:0 0 12px;padding:6px 8px;border:2px dashed var(--muted)}
+.adm-abbr summary{cursor:pointer;list-style:none;font:.45rem/1.6 'Press Start 2P',monospace;color:var(--muted)}
+.adm-abbr summary::-webkit-details-marker{display:none}
+.adm-abbr summary::before{content:'▸ '}
+.adm-abbr[open] summary::before{content:'▾ '}
+.adm-abbr-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px;margin-top:8px;font-size:1.05rem;line-height:1.2;color:var(--muted)}
+.adm-abbr-g b{display:inline-block;min-width:3.4ch;color:var(--gold)}
 .adm-danger{margin-top:6px;padding-top:12px;border-top:2px dashed var(--muted)}
 .adm-danger .nb{background:var(--red);width:100%}
 .adm-log{font-size:1.15rem;line-height:1.15;border-bottom:2px dashed var(--muted);padding:6px 0}
@@ -1336,7 +1346,7 @@ $('rk').addEventListener('click',async e=>{const i=e.target.id;if(i=='sv'){const
 /* ===== PAINEL ADMIN =====
    A aba só aparece para administradores, mas a SEGURANÇA real está no Supabase:
    todas as funções admin_* checam a tabela "admins" no servidor. Esconder a aba é só cosmético. */
-const AD={q:'',list:null,sel:null,det:null,log:null,err:'',t:0};let noCmd=0,claiming=0;
+const AD={q:'',list:null,sel:null,det:null,log:null,err:'',t:0,abbr:false};let noCmd=0,claiming=0;
 async function rpc(fn,a){const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:await hd(),body:JSON.stringify(a||{})});if(!r.ok){let m='';try{m=(await r.json()).message||''}catch(e){}throw new Error(m||('erro '+r.status))}const t=await r.text();return t?JSON.parse(t):null}
 
 /* ===== AMIZADES E STATUS ONLINE =====
@@ -1436,7 +1446,20 @@ async function frPresenceRefresh(){if(!A)return;try{const ids=[...new Set([A.uid
 $('friends').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='frGoRank'){activateTab('rk')}else if(b.id==='frSearch')frSearch();else if(b.id==='frRefresh'){friendLoadError='';frLoad()}else if(b.dataset.frAdd)frSend(b.dataset.frAdd);else if(b.dataset.frAccept)frRespond(b.dataset.frAccept,'accepted');else if(b.dataset.frDecline)frRespond(b.dataset.frDecline,'declined')});
 
 async function chkAdm(){let v=false;if(A){try{v=(await rpc('is_admin'))===true}catch(e){}}if(v===isAdm)return;isAdm=v;if(!v&&tab=='admin')tab='apps';buildTabs();draw();if(v)toast('🛡️ Modo administrador ativo')}
-const parseAmt=t=>{const m=String(t).trim().toUpperCase().replace(',','.').match(/^(\d+(?:\.\d+)?)\s*(K|M|B|T|QA)?$/);return m?+m[1]*({K:1e3,M:1e6,B:1e9,T:1e12,QA:1e15}[m[2]]||1):NaN};
+/* Valores com abreviação: usa a MESMA tabela do fmt() (FMT_U), então tudo que o jogo exibe pode ser digitado:
+   10K, 5M, 2B, 3T, 4Qa, 5Qi, 6Sx, 7Sp, 8Oc, 9No, 1Dc … até 999Vg (vigintilhão, 10^63).
+   Aceita maiúsculas/minúsculas, vírgula ou ponto decimal (1,5B), espaço antes da sigla (5 Qi) e notação 5e18.
+   ADM_MAX precisa bater com o teto da função admin_send_command no Supabase (supabase/migrations). */
+const FMT_N=['mil','milhão','bilhão','trilhão','quatrilhão','quintilhão','sextilhão','septilhão','octilhão','nonilhão','decilhão','undecilhão','duodecilhão','tredecilhão','quatuordecilhão','quindecilhão','sexdecilhão','septendecilhão','octodecilhão','novendecilhão','vigintilhão'];
+const AMT_U={};FMT_U.forEach((u,i)=>AMT_U[u.toLowerCase()]=Math.pow(10,3*(i+1)));
+const ADM_MAX=1e66;
+const parseAmt=t=>{const m=String(t).trim().toLowerCase().replace(/\s+/g,'').replace(',','.').match(/^(\d+(?:\.\d+)?(?:e\d{1,3})?)([a-z]{1,3})?$/);if(!m)return NaN;const mul=m[2]?AMT_U[m[2]]:1;return mul?+m[1]*mul:NaN};
+const amtIdx=v=>{let i=-1;while(i<FMT_U.length-1&&v>=Math.pow(10,3*(i+2)))i++;return i};
+/* "4 quatrilhões", "1,5 bilhão", "2 mil" — ou '' abaixo de mil */
+const amtWord=v=>{const i=amtIdx(v);if(i<0)return '';const q=v/Math.pow(10,3*(i+1)),w=FMT_N[i];return q.toLocaleString('pt-BR',{maximumFractionDigits:2})+' '+(q>=2?w.replace(/ão$/,'ões'):w)};
+/* "4.00Qa = 4 quatrilhões = 4.000.000.000.000.000" (dígitos completos só até 10^21, onde o JS ainda é exato) */
+const amtPrev=v=>{const w=amtWord(v);return fmt(v)+(w?' = '+w:'')+(v>=1e3&&v<1e21?' = '+v.toLocaleString('pt-BR',{maximumFractionDigits:0}):'')};
+const abbrLegend=()=>'<details class="adm-abbr"'+(AD.abbr?' open':'')+'><summary>📏 ABREVIAÇÕES ACEITAS</summary><div class="adm-abbr-g">'+FMT_U.map((u,i)=>'<span><b>'+u+'</b>'+FMT_N[i]+' · 10^'+(3*(i+1))+'</span>').join('')+'</div></details>';
 const ACTN={money:'Dinheiro',diamonds:'Diamantes',code:'Código',level:'Nível',trophy:'Troféu',delete_user:'EXCLUIU CONTA'};
 function adminDraw(){const el=$('admin');if(!isAdm){el.innerHTML='';return}
 el.innerHTML='<div class="adm-h pxc"><div style="flex:1;min-width:0"><b>🛡️ PAINEL ADMIN</b><small>'+esc(A.em)+' · ações ficam registradas</small></div><button class="nb" id="adR">ATUALIZAR</button></div>'
@@ -1455,18 +1478,20 @@ function adDet(){const el=$('adDet');if(!el)return;const p=AD.sel;
 if(!p){el.innerHTML='<div class="adm-box pxc"><h3>JOGADOR</h3><div class="nx" style="margin:0">Toque em um jogador da lista.</div></div>';return}
 const d=AD.det,lv=d?Math.max(Math.floor(+d.mxl||0),Math.floor(Math.log2(1+(+d.tot||0)/50))+1):0;
 const st=d?'<div class="adm-st"><div>💰 DINHEIRO<b>'+fmt(+d.m||0)+'</b></div><div>💻 CÓDIGO<b>'+fmt(+d.c||0)+'</b></div><div>💎 DIAMANTES<b>'+fmt(+d.dm||0)+'</b></div><div>⬆️ NÍVEL<b>'+lv+'</b></div><div>🏆 TROFÉUS<b>'+(+d.trophies||0)+' / '+AC.length+'</b></div><div>📈 IPOs<b>'+(+d.ipo||0)+'</b></div></div>':'<div class="nx">Carregando…</div>';
-const num=(k,lab,ph)=>'<div class="adm-act"><label>'+lab+'</label><input id="adv-'+k+'" inputmode="decimal" placeholder="'+ph+'" autocomplete="off"><button class="nb" data-ak="'+k+'" data-sg="1" aria-label="Adicionar">+</button><button class="nb neg" data-ak="'+k+'" data-sg="-1" aria-label="Retirar">−</button></div>';
+/* sem inputmode="decimal": o teclado numérico do celular não tem letras para digitar a sigla (M, B, Qa…) */
+const num=(k,lab,ph)=>'<div class="adm-act"><label>'+lab+'</label><input id="adv-'+k+'" placeholder="'+ph+'" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="nb" data-ak="'+k+'" data-sg="1" aria-label="Adicionar">+</button><button class="nb neg" data-ak="'+k+'" data-sg="-1" aria-label="Retirar">−</button><small class="adm-prev" id="adp-'+k+'"></small></div>';
 el.innerHTML='<div class="adm-box pxc"><h3>'+esc(p.name)+'</h3><small style="color:var(--muted);font-size:1.1rem">'+esc(p.email)+'</small>'+st
-+'<div class="foot" style="margin:0 0 10px;text-align:left">Valores da última sincronização do jogador. Os ajustes entram quando ele estiver com o jogo aberto.</div>'
-+num('money','💰 DINHEIRO (aceita 10K, 5M, 2B)','Ex: 5M')+num('diamonds','💎 DIAMANTES','Ex: 50')+num('code','💻 CÓDIGO','Ex: 1M')
++'<div class="foot" style="margin:0 0 10px;text-align:left">Valores da última sincronização do jogador. Os ajustes entram quando ele estiver com o jogo aberto.<br>Digite o número com a abreviação: 10K, 5M, 2B, 3T, 4Qa, 5Qi, 6Sx… Decimais com vírgula ou ponto (1,5B).</div>'
++abbrLegend()
++num('money','💰 DINHEIRO','Ex: 5M, 2B, 4Qa, 5Qi')+num('diamonds','💎 DIAMANTES','Ex: 50, 10K, 1M')+num('code','💻 CÓDIGO','Ex: 1M, 3T, 6Sx')
 +'<div class="adm-act"><label>⬆️ NÍVEL (1 a 1000)</label><input id="adv-level" inputmode="numeric" placeholder="Ex: 250"><button class="nb" data-ak="level" data-sg="1" style="grid-column:2/4">DEFINIR</button></div>'
 +'<div class="adm-act"><label>🏆 TROFÉU</label><select id="adv-trophy"><option value="-1">Todos os troféus</option>'+AC.map((a,i)=>'<option value="'+i+'">'+esc(a[1])+'</option>').join('')+'</select><button class="nb" data-ak="trophy" data-sg="1" style="grid-column:2/4">LIBERAR</button></div>'
 +(p.user_id==A.uid?'':'<div class="adm-danger"><button class="nb" id="adDel">🗑️ EXCLUIR CONTA</button></div>')+'</div>'}
 async function adSend(k,sg){const p=AD.sel;if(!p)return;const el=$('adv-'+k);if(!el)return;const body={target:p.user_id,kind:k,amount:0,payload:{}};let txt;
 if(k=='level'){const n=Math.floor(+el.value);if(!(n>=1&&n<=1000)){toast('Informe um nível de 1 a 1000');return}body.payload={level:n};txt='definir nível '+n}
 else if(k=='trophy'){const i=+el.value;body.payload={i};txt=i<0?'liberar TODOS os troféus':'liberar o troféu '+AC[i][1]}
-else{const v=parseAmt(el.value);if(!(v>0)||v>1e15){toast('Informe um valor válido (ex: 5M)');return}body.amount=v*sg;txt=(sg>0?'adicionar ':'retirar ')+fmt(v)+' de '+({money:'dinheiro',diamonds:'diamantes',code:'código'}[k])}
-const go=async()=>{try{await rpc('admin_send_command',body);toast('🛡️ Enviado: '+txt+'. Entra quando o jogador estiver online.');if(k!='trophy')el.value='';adLogLoad()}catch(e){toast('Negado ou erro: '+e.message)}};
+else{const v=parseAmt(el.value);if(!(v>0)){toast('Informe um valor válido (ex: 5M, 2B, 4Qa, 5Qi)');return}if(v>ADM_MAX){toast('Valor acima do limite: no máximo 999Vg');return}body.amount=v*sg;const w=amtWord(v);txt=(sg>0?'adicionar ':'retirar ')+fmt(v)+(w?' ('+w+')':'')+' de '+({money:'dinheiro',diamonds:'diamantes',code:'código'}[k])}
+const go=async()=>{try{await rpc('admin_send_command',body);toast('🛡️ Enviado: '+txt+'. Entra quando o jogador estiver online.');if(k!='trophy'){el.value='';adPrev(k)}adLogLoad()}catch(e){toast('Negado ou erro: '+(e.message=='amount too large'?'o servidor recusou o valor (acima do limite permitido)':e.message))}};
 if(k=='level'||Math.abs(body.amount)>=1e12)ask('CONFIRMAR? 🛡️','Jogador <b>'+esc(p.name)+'</b>: '+esc(txt)+'.','CONFIRMAR',go);else go()}
 function adDelete(){const p=AD.sel;if(!p||p.user_id==A.uid)return;
 ask('EXCLUIR CONTA? ⚠️','Excluir a conta de <b>'+esc(p.name)+'</b> ('+esc(p.email)+') e TODOS os dados dela?','CONTINUAR',()=>ask('TEM CERTEZA? 🗑️','Isso é permanente e não pode ser desfeito.','EXCLUIR PARA SEMPRE',async()=>{try{await rpc('admin_delete_user',{target:p.user_id});toast('🗑️ Conta excluída');AD.sel=null;AD.det=null;AD.list=null;adDet();adLoad();adLogLoad()}catch(e){toast('Negado ou erro: '+e.message)}}))}
@@ -1481,7 +1506,12 @@ else if(b.dataset.u)adSel(b.dataset.u);
 else if(b.dataset.ak)adSend(b.dataset.ak,+b.dataset.sg);
 else if(b.id=='adDel')adDelete();
 else if(b.id=='adLogR')adLogLoad()});
-$('admin').addEventListener('input',e=>{if(e.target.id=='adQ'){AD.q=e.target.value;clearTimeout(AD.t);AD.t=setTimeout(adLoad,350)}});
+/* Mostra, enquanto digita, quanto vale o que foi escrito (ex: "4Qa" → "4.00Qa = 4 quatrilhões = 4.000.000.000.000.000") */
+function adPrev(k){const el=$('adv-'+k),o=$('adp-'+k);if(!el||!o)return;const t=el.value.trim();let m='',bad=false;
+if(t){const v=parseAmt(t);if(!(v>0)){m='Valor inválido. Use número + abreviação: 10K, 5M, 2B, 3T, 4Qa, 5Qi, 6Sx…';bad=true}else if(v>ADM_MAX){m='Acima do limite: no máximo 999Vg ('+amtWord(999e63)+').';bad=true}else m='= '+amtPrev(v)}
+o.textContent=m;o.classList.toggle('bad',bad)}
+$('admin').addEventListener('input',e=>{if(e.target.id=='adQ'){AD.q=e.target.value;clearTimeout(AD.t);AD.t=setTimeout(adLoad,350)}else if(/^adv-(money|diamonds|code)$/.test(e.target.id))adPrev(e.target.id.slice(4))});
+$('admin').addEventListener('toggle',e=>{if(e.target.classList&&e.target.classList.contains('adm-abbr'))AD.abbr=e.target.open},true);
 /* Jogador: recebe e aplica ajustes enviados por administradores (fila no servidor) */
 function applyCmds(L){const out=[];L.forEach(c=>{const v=+c.amount||0,p=c.payload||{},sg=(v>=0?'+':'-')+fmt(Math.abs(v));
 if(c.kind=='money'){s.m=Math.max(0,s.m+v);out.push('💰 '+sg)}
